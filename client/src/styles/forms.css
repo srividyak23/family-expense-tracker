@@ -1,0 +1,125 @@
+/* ─── Transaction Form ──────────────────────────────────────────────── */
+.transaction-form { display: flex; flex-direction: column; gap: 1rem; }
+
+.form-error {
+  background: #fdecea;
+  border: 1px solid #fadbd8;
+  border-radius: var(--radius);
+  color: var(--color-expense);
+  padding: 0.6rem 0.9rem;
+  font-size: 0.9rem;
+}
+
+.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+
+.form-group { display: flex; flex-direction: column; gap: 0.35rem; }
+
+.form-group label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.form-group input[type="text"],
+.form-group input[type="number"],
+.form-group input[type="date"],
+.form-group input[type="email"],
+.form-group input[type="password"],
+.form-group select,
+.form-group textarea {
+  padding: 0.6rem 0.85rem;
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius);
+  outline: none;
+  background: #fafafa;
+  color: var(--color-text);
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.form-group input:focus,
+.form-group select:focus,
+.form-group textarea:focus {
+  border-color: var(--color-primary);
+  background: white;
+}
+
+.form-group textarea { resize: vertical; min-height: 60px; }
+
+/* ─── Type Toggle ───────────────────────────────────────────────────── */
+.type-toggle {
+  display: flex;
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: #fafafa;
+}
+
+.type-btn {
+  flex: 1;
+  text-align: center;
+  padding: 0.55rem;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.9rem;
+  color: var(--color-muted);
+  transition: all 0.2s;
+  user-select: none;
+}
+
+.type-btn.active.expense { background: var(--color-expense); color: white; }
+.type-btn.active.income  { background: var(--color-income);  color: white; }
+
+/* ─── Category Dropdown ─────────────────────────────────────────────── */
+.category-dropdown { position: relative; }
+
+.category-dropdown > input[type="text"] {
+  width: 100%;
+  padding: 0.6rem 0.85rem;
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius);
+  outline: none; background: #fafafa;
+  color: var(--color-text);
+  transition: border-color 0.2s, background 0.2s;
+}
+.category-dropdown > input:focus { border-color: var(--color-primary); background: white; }
+
+.category-list {
+  position: absolute; z-index: 200;
+  top: calc(100% + 2px); left: 0; right: 0;
+  background: white;
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-md);
+  max-height: 220px; overflow-y: auto;
+  list-style: none;
+}
+
+.category-list li {
+  padding: 0.6rem 0.85rem;
+  cursor: pointer;
+  font-size: 0.9rem;
+  color: var(--color-text);
+  transition: background 0.15s;
+}
+.category-list li:hover, .category-list li.active { background: #ebf5fb; color: var(--color-primary); }
+
+.custom-category-input {
+  display: flex; gap: 0.5rem; margin-top: 0.5rem;
+  align-items: center;
+}
+
+.custom-category-input input {
+  flex: 1;
+  padding: 0.5rem 0.75rem;
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius);
+  outline: none; font-size: 0.9rem;
+}
+.custom-category-input input:focus { border-color: var(--color-primary); }
+
+/* ─── Form Actions ──────────────────────────────────────────────────── */
+.form-actions {
+  display: flex; gap: 0.75rem; justify-content: flex-end;
+  margin-top: 0.5rem;
+}
+.form-actions .btn-primary { width: auto; }
