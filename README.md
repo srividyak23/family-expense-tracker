@@ -395,6 +395,348 @@ An `updated_at` trigger automatically updates the timestamp on every transaction
 
 ---
 
+## Deploying to Oracle Cloud Free Tier (Single VM)
+
+This section walks you through deploying the full stack — React frontend, Express backend, and PostgreSQL — on a single Oracle Cloud Always Free VM at **$0/month**.
+
+### Architecture on the VM
+
+```
+Internet
+   │
+  443 / 80
+   │
+ Nginx  ──── serves /          → client/dist/ (static React build)
+         └── proxies /api/*    → Express :3001
+                                     │
+                               PostgreSQL :5432 (local only)
+```
+
+PM2 keeps the Express process alive and auto-starts on reboot.
+
+---
+
+### Step 1 — Create an Oracle Cloud Account
+
+1. Go to [cloud.oracle.com](https://cloud.oracle.com) and click **Start for free**
+2. Sign up with your email — a credit card is required for identity verification but **you will not be charged**
+3. Choose your **Home Region** (pick the one closest to you — it cannot be changed later)
+4. Wait for account activation email (can take up to 30 minutes)
+
+---
+
+### Step 2 — Create the Free VM (Ampere A1)
+
+1. Log into Oracle Cloud Console → **Compute → Instances → Create Instance**
+2. Set the following:
+   - **Name:** `family-expense-tracker`
+   - **Image:** Ubuntu 22.04 (Minimal)
+   - **Shape:** Click *Change Shape* → Select **Ampere → VM.Standard.A1.Flex**
+     - OCPUs: `2`
+     - Memory: `12 GB`
+     *(Free tier allows up to 4 OCPUs / 24 GB total across all A1 instances)*
+   - **Networking:** Leave defaults (a new VCN will be created)
+   - **SSH Keys:** Click *Generate SSH key pair* → **Download both keys** (save `*.key` file safely — you cannot re-download it)
+3. Click **Create** — VM will be ready in ~2 minutes
+4. Note the **Public IP Address** from the instance details page
+
+---
+
+### Step 3 — Open Firewall Ports
+
+Oracle Cloud blocks all inbound traffic by default. You must open ports 80 and 443.
+
+#### A) Ingress Rules in the Security List
+
+1. Go to **Networking → Virtual Cloud Networks → your VCN → Security Lists → Default Security List**
+2. Click **Add Ingress Rules** and add two rules:
+
+| Source CIDR  | Protocol | Destination Port |
+|--------------|----------|-----------------|
+| `0.0.0.0/0` | TCP      | `80`            |
+| `0.0.0.0/0` | TCP      | `443`           |
+
+#### B) OS-level firewall on the VM
+
+After SSHing in (Step 4), also run:
+
+```bash
+sudo iptables -I INPUT -p tcp --dport 80 -j ACCEPT
+sudo iptables -I INPUT -p tcp --dport 443 -j ACCEPT
+sudo netfilter-persistent save
+```
+
+---
+
+### Step 4 — SSH Into the VM
+
+```bash
+# Make the key file read-only (required by SSH)
+chmod 400 /path/to/your-key.key
+
+# Connect (replace YOUR_PUBLIC_IP with the VM's IP)
+ssh -i /path/to/your-key.key ubuntu@YOUR_PUBLIC_IP
+```
+
+> On Windows, use **Git Bash**, **WSL**, or **PuTTY** (convert the `.key` file to `.ppk` with PuTTYgen for PuTTY).
+
+---
+
+### Step 5 — Install System Dependencies
+
+Run all of the following after SSHing in:
+
+```bash
+# Update packages
+sudo apt update && sudo apt upgrade -y
+
+# Install Node.js 20 (LTS)
+curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+sudo apt install -y nodejs
+
+# Install PostgreSQL 16
+sudo apt install -y postgresql postgresql-contrib
+
+# Install Nginx
+sudo apt install -y nginx
+
+# Install PM2 (process manager for Node)
+sudo npm install -g pm2
+
+# Install netfilter-persistent (to save iptables rules across reboots)
+sudo apt install -y iptables-persistent netfilter-persistent
+
+# Verify installs
+node --version && npm --version && psql --version && nginx -v
+```
+
+---
+
+### Step 6 — Set Up PostgreSQL
+
+```bash
+# Start and enable PostgreSQL
+sudo systemctl enable postgresql
+sudo systemctl start postgresql
+
+# Switch to postgres user and create DB + app user
+sudo -u postgres psql <<EOF
+CREATE DATABASE family_expenses;
+CREATE USER expense_user WITH ENCRYPTED PASSWORD 'choose_a_strong_password';
+GRANT ALL PRIVILEGES ON DATABASE family_expenses TO expense_user;
+\c family_expenses
+GRANT ALL ON SCHEMA public TO expense_user;
+EOF
+```
+
+---
+
+### Step 7 — Clone the Repository
+
+```bash
+cd /opt
+sudo mkdir family-expense-tracker
+sudo chown ubuntu:ubuntu family-expense-tracker
+
+git clone https://github.com/srividyak23/family-expense-tracker.git family-expense-tracker
+cd family-expense-tracker
+```
+
+---
+
+### Step 8 — Install App Dependencies
+
+```bash
+npm install
+npm install --prefix client
+npm install --prefix server
+```
+
+---
+
+### Step 9 — Apply the Database Schema
+
+```bash
+psql -U expense_user -d family_expenses -h localhost -f server/db/schema.sql
+# Enter the password you set in Step 6 when prompted
+```
+
+---
+
+### Step 10 — Create the Environment File
+
+```bash
+nano server/.env
+```
+
+Paste the following (replace values):
+
+```env
+PORT=3001
+DATABASE_URL=postgresql://expense_user:choose_a_strong_password@localhost:5432/family_expenses
+JWT_SECRET=replace_with_long_random_secret
+JWT_EXPIRES_IN=7d
+```
+
+Generate a strong JWT secret:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"
+```
+
+Save with `Ctrl+O`, exit with `Ctrl+X`.
+
+---
+
+### Step 11 — Build the React Frontend
+
+```bash
+npm run build --prefix client
+# Output goes to client/dist/
+```
+
+---
+
+### Step 12 — Configure Express to Serve the Frontend
+
+In production, Express serves the static React build. Add this to [server/index.js](server/index.js) before the global error handler:
+
+```js
+const path = require('path');
+
+// Serve React build in production
+if (process.env.NODE_ENV === 'production') {
+  app.use(express.static(path.join(__dirname, '../client/dist')));
+  app.get('*', (req, res) => {
+    res.sendFile(path.join(__dirname, '../client/dist/index.html'));
+  });
+}
+```
+
+Set `NODE_ENV` in `server/.env`:
+
+```env
+NODE_ENV=production
+```
+
+---
+
+### Step 13 — Start the App with PM2
+
+```bash
+cd /opt/family-expense-tracker
+
+# Start the server
+pm2 start server/index.js --name "expense-tracker"
+
+# Save PM2 process list and enable auto-start on reboot
+pm2 save
+pm2 startup systemd
+# Copy and run the command PM2 prints (it starts with "sudo env PATH=...")
+```
+
+Check status:
+
+```bash
+pm2 status
+pm2 logs expense-tracker
+```
+
+---
+
+### Step 14 — Configure Nginx
+
+```bash
+sudo nano /etc/nginx/sites-available/expense-tracker
+```
+
+Paste (replace `YOUR_PUBLIC_IP` or your domain name):
+
+```nginx
+server {
+    listen 80;
+    server_name YOUR_PUBLIC_IP;   # or yourdomain.com
+
+    # Gzip compression
+    gzip on;
+    gzip_types text/plain text/css application/json application/javascript;
+
+    # Proxy API requests to Express
+    location /api/ {
+        proxy_pass         http://localhost:3001;
+        proxy_http_version 1.1;
+        proxy_set_header   Upgrade $http_upgrade;
+        proxy_set_header   Connection 'upgrade';
+        proxy_set_header   Host $host;
+        proxy_set_header   X-Real-IP $remote_addr;
+        proxy_cache_bypass $http_upgrade;
+    }
+
+    # Serve React build
+    location / {
+        root   /opt/family-expense-tracker/client/dist;
+        index  index.html;
+        try_files $uri $uri/ /index.html;
+    }
+}
+```
+
+Enable and restart Nginx:
+
+```bash
+sudo ln -s /etc/nginx/sites-available/expense-tracker /etc/nginx/sites-enabled/
+sudo nginx -t            # test config — should say "ok"
+sudo systemctl reload nginx
+```
+
+Visit `http://YOUR_PUBLIC_IP` — the app should be live.
+
+---
+
+### Step 15 — Enable HTTPS with Let's Encrypt (Recommended)
+
+> You need a domain name pointing to your VM's IP for this step. If you only have an IP, skip this step.
+
+```bash
+sudo apt install -y certbot python3-certbot-nginx
+
+# Replace yourdomain.com with your actual domain
+sudo certbot --nginx -d yourdomain.com
+
+# Auto-renew is set up automatically. Test it with:
+sudo certbot renew --dry-run
+```
+
+Certbot will update your Nginx config to redirect HTTP → HTTPS automatically.
+
+---
+
+### Redeployment (After Code Changes)
+
+When you push new code to GitHub, SSH into the VM and run:
+
+```bash
+cd /opt/family-expense-tracker
+git pull origin master
+npm install --prefix server
+npm run build --prefix client
+pm2 restart expense-tracker
+```
+
+---
+
+### Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| Site not loading on port 80 | Check Oracle security list ingress rules + `sudo iptables -L -n` |
+| `502 Bad Gateway` | Express is not running — check `pm2 status` and `pm2 logs expense-tracker` |
+| DB connection error | Verify `DATABASE_URL` in `server/.env` and PostgreSQL is running: `sudo systemctl status postgresql` |
+| PM2 not starting on reboot | Re-run `pm2 startup systemd` and execute the printed command |
+| Nginx config error | Run `sudo nginx -t` to see the exact error |
+
+---
+
 ## Contributing
 
 Contributions are welcome! Please follow these steps:
